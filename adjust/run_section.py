@@ -62,12 +62,35 @@ print('道路內宗地', len(ROADS))
 EXCLUDE = {**EXCLUDE, **{k: '道路內宗地：' + v + '，維持原圖線形路寬，不比面積' for k, v in ROADS.items()}}
 M.exclude = set(EXCLUDE)
 cfg = Config(mode='vendor')
-A = Adjuster(M, S, cfg, img, init=ST1['init'], locks=ST1['locks'], roads=set(ROADS))
-P1 = A.run()
 P0 = kc.points
-# 與寫檔一致：位移 ≤0.5 mm 的點視為未動（write_coa 不改這些行），坐標取到檔案精度
-P1 = {pid: (list(P0[pid]) if max(abs(v[0] - P0[pid][0]), abs(v[1] - P0[pid][1])) <= 5e-4
-            else [round(v[0], 8), round(v[1], 9)]) for pid, v in P1.items()}
+
+
+def solve(keep):
+    A = Adjuster(M, S, cfg, img, init=ST1['init'], locks=ST1['locks'], roads=set(ROADS), keep=keep)
+    P1 = A.run()
+    # 與寫檔一致：位移 ≤0.5 mm 的點視為未動（write_coa 不改這些行），坐標取到檔案精度
+    P1 = {pid: (list(P0[pid]) if max(abs(v[0] - P0[pid][0]), abs(v[1] - P0[pid][1])) <= 5e-4
+                else [round(v[0], 8), round(v[1], 9)]) for pid, v in P1.items()}
+    return A, P1
+
+
+import make_report
+# 報告逐案判定「調整後較差」的範圍：該範圍內宗地的點固定在廠商原位，其餘重新最佳化；
+# 重解後可能冒出新的較差範圍，最多做 3 輪（使用者 2026-12-11：較差的地方就不要調整）
+KEEP, KEPT = set(), {}
+A, P1 = solve(KEEP)
+for _round in range(3):
+    _R = dict(P1=P1, match=A.match, reverted=A.reverted, exclude=EXCLUDE, cfg=cfg, stage1=ST1)
+    _bad = [(c, ks) for c, v, ks in make_report.main(SEC, R=_R, verdict_only=True) if v == 'bad']
+    _new = {k for c, ks in _bad for k in ks} - set(KEPT)
+    if not _new:
+        break
+    for c, ks in _bad:
+        for k in ks:
+            KEPT.setdefault(k, c['title'])
+    KEEP |= {i for k in _new for i in kc.rings[k]}
+    print(f'第 {_round + 1} 輪：{len(_bad)} 處調整後較差，{len(_new)} 宗維持廠商原圖，重新最佳化')
+    A, P1 = solve(KEEP)
 print('調整秒數', round(time.time() - t))
 _bnd = [pid for pid, j in A.idx.items() if A.is_bnd[j]]
 assert all(P1[p] == list(P0[p]) for p in _bnd), '段界點有移動'
@@ -127,8 +150,7 @@ for ext in ('PUN', 'PAR'):
 for ext in ('BUN', 'BNP'):
     shutil.copyfile(vendor(SEC)[1], f'{fd}/{SEC}.{ext}')
 pickle.dump(dict(P1=P1, D=A.D, match=A.match, org=A.org, reverted=A.reverted, ntargets=len(A.targets),
-                 cfg=cfg, exclude=EXCLUDE, stage1={k: ST1[k] for k in ('init', 'locks', 'diag', 'zones', 'strips')}), open(f'{OUT}/run.pkl', 'wb'))
+                 cfg=cfg, exclude=EXCLUDE, kept=KEPT, stage1={k: ST1[k] for k in ('init', 'locks', 'diag', 'zones', 'strips')}), open(f'{OUT}/run.pkl', 'wb'))
 
-import make_report
 make_report.main(SEC)
 
