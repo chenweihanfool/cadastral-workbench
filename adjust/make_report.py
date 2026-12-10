@@ -75,9 +75,10 @@ function filt(){var q=document.getElementById('q').value.trim();document.querySe
 """
 
 
-def main(SEC):
+def main(SEC, R=None, verdict_only=False):
+    """verdict_only=True：只回傳各案判定 [(案, 判定, 範圍內宗地)]，不產報告（run_section 用來找較差範圍）。"""
     OUT = f'out/{SEC}'
-    R = pickle.load(open(f'{OUT}/run.pkl', 'rb'))
+    R = R or pickle.load(open(f'{OUT}/run.pkl', 'rb'))
     SEC_NAME = SEC_NAMES.get(SEC, SEC)
     EXCLUDE = R['exclude']; cfg = R['cfg']
     kc = read_kc(*vendor(SEC))
@@ -243,6 +244,9 @@ def main(SEC):
         'G': ('G. 退回廠商原位（需人工）', f'{len(cases["reverted"])} 宗', '照最佳化結果會自交或與鄰地重疊，點位退回原位。'),
     }
 
+    if verdict_only:
+        return [(c, verdict(score(in_bbox(c['bb']), c['bb']))[0], in_bbox(c['bb'])) for c in CASES]
+
     # ── 產生每案卡片 ──
     body = []
     cur = None
@@ -318,6 +322,10 @@ def main(SEC):
         vend.append('廠商 BUN 引用了 COA 沒有的點號：' + '、'.join(f'{label(k)}（{",".join(map(str, m))}）' for k, m in kc.missing.items()) + '，這幾宗圖形不完整，維持廠商原圖、不參與調整與面積比對')
     vend_li = ''.join(f'<li><b>廠商資料問題</b>：{v}。</li>' for v in vend)
     vend_box = ''.join(f'<p class="note" style="color:#b45309"><b>⚠ 廠商資料問題</b>：{v}。</p>' for v in vend)
+    KEPT = R.get('kept') or {}
+    kept_reg = [k for k in KEPT if k in rows and not rows[k]['unreg']]
+    kept_txt = (f'<b>較差不調整</b>：初次調整後有 {len(set(KEPT.values()))} 處指標比廠商原圖差，這些範圍內 {len(KEPT)} 宗'
+                f'（登記地 {len(kept_reg)} 宗）維持廠商原圖不調整，其餘部分重新調整。') if KEPT else ''
     principle = f"""<ol>
 <li><b>形狀不變、段界不動</b>：界址點數、點號不動，直線上的點不會被拉出轉折；宗地只能平移、拉長、縮小。段界點維持廠商原位。</li>
 <li><b>三圖層套疊</b>：舊圖（廠商成果）、現況（測點、房子、航照）、新圖。先分區，用房子與成片測點把舊圖平移卡住，再往一個方向撐開，碰到現況吻合的界址點就鎖定。測點不同意的平移不採用。</li>
@@ -325,10 +333,14 @@ def main(SEC):
 <li><b>面積與現況權衡</b>：本案沒有地主參與，偏重現況；但現況要夠分量——房子 ＞ 成片測點 ＞ 零星測點 ＞ 道路邊。只是道路就讓面積優先。</li>
 <li><b>未登記地當緩衝</b>：9XXX 可被擠壓，補給鄰近登記地。</li>
 <li><b>道路維持原圖線形與路寬，不比面積</b>：{nroad} 宗（圖上藍色）。{f'另有 {len(others)} 宗不比面積：' + "、".join(label(k) for k, _ in others) + '（原因見附錄）。' if others else ''}</li>
-</ol>{vend_box}"""
+{f'<li>{kept_txt}清單見附錄。</li>' if KEPT else ''}</ol>{vend_box}"""
 
     chg = sorted([k for k in M.keys if rows[k]['disp'] > 0.05], key=lambda k: (k[0], k[1]))
-    appendix = (f'<details><summary>全段逐宗對照（有移動的 {len(chg)} 宗）</summary><input id="q" placeholder="輸入地號篩選" oninput="filt()">'
+    kept_html = (f'<details><summary>較差不調整、維持廠商原圖（{len(KEPT)} 宗）</summary><p class="note">'
+                 + '；'.join(f'{w}：' + '、'.join(label(k) for k in sorted(ks)) for w, ks in
+                             sorted({w: [k for k in KEPT if KEPT[k] == w] for w in set(KEPT.values())}.items()))
+                 + '</p></details>') if KEPT else ''
+    appendix = kept_html + (f'<details><summary>全段逐宗對照（有移動的 {len(chg)} 宗）</summary><input id="q" placeholder="輸入地號篩選" oninput="filt()">'
                 + parcel_table(rows, chg).replace('<table class="pt">', '<table class="pt" id="all">', 1) + '</details>'
                 f'<details><summary>D 類全部清單：超公差且無現況點（{len(cases["no_survey"])} 宗）</summary>' + parcel_table(rows, cases['no_survey']) + '</details>'
                 f'<details><summary>仍超公差清單（{len(cases["still_out"])} 宗）</summary>' + parcel_table(rows, cases['still_out']) + '</details>'

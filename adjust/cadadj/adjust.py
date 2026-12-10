@@ -66,7 +66,7 @@ def _huber(r, d):
 
 
 class Adjuster:
-    def __init__(self, M, survey_yx, cfg: Config = None, img=None, init=None, locks=None, roads=()):
+    def __init__(self, M, survey_yx, cfg: Config = None, img=None, init=None, locks=None, roads=(), keep=()):
         """init：{pid: (dx,dy)} 錨定撐開後的初始位移；locks：{pid: ((dx,dy), 類別)} 鎖定點與其現況分量。"""
         """M: model.Parcels；survey_yx: (n,2) [y,x]；img: 可選 (n,4) 航照直線段 [E0,N0,E1,N1]（TWD97）。"""
         self.M = M
@@ -143,6 +143,10 @@ class Adjuster:
         self.colin = np.array([[self.idx[v], self.idx[a], self.idx[b]] for v, a, b in CT], int) if CT else np.zeros((0, 3), int)
         # 段界點夾在直線中間時，直線兩端也固定（否則端點一動，段界點就被拉出轉折）
         self.fix = self.is_bnd.copy()
+        # keep：報告判定「調整後較差」範圍內的點，維持廠商原位（使用者 2026-12-11：較差的地方就不要調整）
+        for pid in keep:
+            if pid in self.idx:
+                self.fix[self.idx[pid]] = True
         for _ in range(20):
             ch = False
             for v, a, b in self.colin:
