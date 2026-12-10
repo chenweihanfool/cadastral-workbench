@@ -22,3 +22,8 @@ Thumbs.db
 # Editor
 .vscode/
 .idea/
+
+# 圖籍調整（adjust/）：實際地籍資料、設定、快取與成果不入版控
+adjust/data/
+adjust/cache
+adjust/out
